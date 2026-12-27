@@ -1,0 +1,30 @@
+# Build outputs
+build/
+build-msvc/
+build-mingw/
+dist-*/
+out/
+
+# Binaries and build artifacts
+*.exe
+*.dll
+*.sys
+*.pdb
+*.lib
+*.exp
+*.obj
+*.o
+*.res
+*.a
+*.ilk
+
+# IDE / Editor files
+.vs/
+.vscode/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+CMakeUserPresets.json
+.DS_Store
+Thumbs.db

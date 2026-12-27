@@ -1,0 +1,103 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-msvc:
+    name: Build x64 (MSVC)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (MSVC x64)
+        run: cmake -S . -B build-msvc -A x64
+
+      - name: Build Release
+        run: cmake --build build-msvc --config Release --parallel
+
+      - name: Package & checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-msvc | Out-Null
+          Copy-Item build-msvc\Release\TDDriverController.exe dist-msvc\TDDriverController-x64-msvc.exe
+          $hash = (Get-FileHash dist-msvc\TDDriverController-x64-msvc.exe -Algorithm SHA256).Hash
+          "$hash  TDDriverController-x64-msvc.exe" | Set-Content -Encoding ascii dist-msvc\SHA256SUMS-msvc.txt
+
+      - name: Upload MSVC artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TDDriverController-x64-msvc
+          path: dist-msvc/*
+          if-no-files-found: error
+
+  build-mingw:
+    name: Build x64 (MinGW-w64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW-w64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-make
+
+      - name: Configure CMake (MinGW Makefiles)
+        run: cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -S . -B build-mingw
+
+      - name: Build Release
+        run: cmake --build build-mingw --parallel
+
+      - name: Package & checksum
+        run: |
+          mkdir -p dist-mingw
+          cp build-mingw/TDDriverController.exe dist-mingw/TDDriverController-x64-mingw.exe
+          (cd dist-mingw && sha256sum TDDriverController-x64-mingw.exe > SHA256SUMS-mingw.txt)
+
+      - name: Upload MinGW artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TDDriverController-x64-mingw
+          path: dist-mingw/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [ build-msvc, build-mingw ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List assets
+        run: ls -la release-assets
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-assets/* \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
